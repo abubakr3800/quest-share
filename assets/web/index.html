@@ -190,8 +190,17 @@ function show(t){
   if(t=='Apps')loadApps();if(t=='Files')load();else state();
 }
 function enter(){$('login').hidden=true;$('app').hidden=false;show('Files')}
-$('go').onclick=async()=>{await api('/api/login','POST',$('pin').value.trim());enter()};
+async function approval(){
+  for(;;){
+    const r=await fetch('/api/state');
+    if(r.ok)return enter();
+    if(r.status!=403)return fail('Request rejected');
+    fail('Waiting for Accept on the device');
+    await new Promise(done=>setTimeout(done,2000));
+  }
+}
+$('go').onclick=async()=>{await api('/api/login','POST',$('pin').value.trim());approval()};
 $('pin').onkeydown=e=>{if(e.key=='Enter')$('go').click()};
-fetch('/api/state').then(r=>{if(r.ok)enter()});
+fetch('/api/state').then(r=>{if(r.status!=401)approval()});
 setInterval(state,5000);
 </script></body></html>

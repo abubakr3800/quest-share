@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'peers.dart';
 import 'server.dart';
 
 const red = Color(0xFFEB1B26);
@@ -89,7 +90,26 @@ class _HomeState extends State<Home> {
         ),
       );
 
+  Widget request(String token, Device d) => Card(
+        child: ListTile(
+          title: Text('${d.ip} wants to connect'),
+          subtitle: Text(d.agent, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(
+                tooltip: 'Accept',
+                icon: const Icon(Icons.check, color: Colors.green),
+                onPressed: () => server.approve(token)),
+            IconButton(
+                tooltip: 'Reject',
+                icon: const Icon(Icons.close, color: red),
+                onPressed: () => server.kick(token)),
+          ]),
+        ),
+      );
+
   Widget connect() => page([
+        for (final e in server.devices.entries)
+          if (!e.value.approved) request(e.key, e.value),
         if (server.running) ...[
           Card(
             child: Padding(
@@ -126,14 +146,14 @@ class _HomeState extends State<Home> {
 
   Widget devices() => page([
         if (server.devices.isEmpty) empty('No devices connected'),
-        for (final e in server.devices.entries)
+        for (final e in server.devices.entries.where((e) => e.value.approved))
           Card(
             child: ListTile(
               leading: Icon(Icons.devices, color: e.value.online ? red : Colors.grey),
               title: Text(e.value.ip),
               subtitle: Text(e.value.agent, maxLines: 2, overflow: TextOverflow.ellipsis),
               trailing: IconButton(
-                  tooltip: 'Disconnect',
+                  tooltip: 'Remove and change PIN',
                   icon: const Icon(Icons.link_off),
                   onPressed: () => server.kick(e.key)),
             ),
@@ -156,9 +176,9 @@ class _HomeState extends State<Home> {
         listenable: server,
         builder: (context, _) => LayoutBuilder(builder: (context, box) {
           final wide = box.maxWidth >= 700;
-          const labels = ['Server', 'Devices', 'Activity'];
-          const icons = [Icons.wifi_tethering, Icons.devices, Icons.history];
-          final body = [connect, devices, activity][tab]();
+          const labels = ['Server', 'Devices', 'Activity', 'Nearby'];
+          const icons = [Icons.wifi_tethering, Icons.devices, Icons.history, Icons.radar];
+          final body = [connect, devices, activity, () => const PeersPage()][tab]();
           return Scaffold(
             appBar: AppBar(
               backgroundColor: Colors.black,
@@ -176,7 +196,7 @@ class _HomeState extends State<Home> {
                         labelType: NavigationRailLabelType.all,
                         onDestinationSelected: (i) => setState(() => tab = i),
                         destinations: [
-                          for (var i = 0; i < 3; i++)
+                          for (var i = 0; i < 4; i++)
                             NavigationRailDestination(icon: Icon(icons[i]), label: Text(labels[i])),
                         ],
                       ),
@@ -190,7 +210,7 @@ class _HomeState extends State<Home> {
                     selectedIndex: tab,
                     onDestinationSelected: (i) => setState(() => tab = i),
                     destinations: [
-                      for (var i = 0; i < 3; i++)
+                      for (var i = 0; i < 4; i++)
                         NavigationDestination(icon: Icon(icons[i]), label: labels[i]),
                     ],
                   ),

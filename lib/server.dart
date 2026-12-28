@@ -8,7 +8,14 @@ import 'package:flutter/services.dart' show rootBundle, MethodChannel;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-const root = '/storage/emulated/0';
+var root = '/storage/emulated/0';
+const discoveryPort = 8444;
+
+/// Storage differs per headset account (/storage/emulated/0, /10, ...).
+Future<void> initRoot() async {
+  final dir = await getExternalStorageDirectory();
+  if (dir != null) root = dir.path.split('/Android/').first;
+}
 const port = 8443;
 // Safe to show in the browser. No HTML or SVG: they could run scripts here.
 const _preview = {
@@ -26,6 +33,7 @@ const _apps = MethodChannel('apps');
 class Device {
   Device(this.ip, this.agent);
   final String ip, agent;
+  bool approved = false;
   DateTime seen = DateTime.now();
   bool get online => DateTime.now().difference(seen).inSeconds < 15;
 }
@@ -64,7 +72,15 @@ class FileServer extends ChangeNotifier {
     notifyListeners();
   }
 
+  RawDatagramSocket? _finder;
+
+  void approve(String token) {
+    devices[token]?.approved = true;
+    log('Headset', 'Accepted ${devices[token]?.ip}');
+  }
+
   Future<void> start() async {
+    await initRoot();
     final dir = await getApplicationSupportDirectory();
     _logFile = File('${dir.path}/log.jsonl');
     if (logs.isEmpty && _logFile.existsSync()) {
@@ -91,6 +107,14 @@ class FileServer extends ChangeNotifier {
       for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4))
         for (final a in i.addresses) a.address
     ];
+    final finder = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPort);
+    finder.listen((_) {
+      final d = finder.receive();
+      if (d != null && utf8.decode(d.data, allowMalformed: true) == 'QS?') {
+        finder.send(utf8.encode('QS!'), d.address, d.port);
+      }
+    });
+    _finder = finder;
     log('Headset', 'Server started');
   }
 
@@ -98,13 +122,16 @@ class FileServer extends ChangeNotifier {
     await _http?.close(force: true);
     await _plain?.close(force: true);
     _http = _plain = null;
+    _finder?.close();
     devices.clear();
     log('Headset', 'Server stopped');
   }
 
   void kick(String token) {
     final d = devices.remove(token);
-    if (d != null) log('Headset', 'Disconnected ${d.ip}');
+    if (d == null) return;
+    pin = _random(6, '0123456789'); // the old PIN stops working at once
+    log('Headset', 'Removed ${d.ip}, PIN changed');
   }
 
   /// Sideloaded apps only (Meta Store apps are excluded on the native side).
@@ -181,7 +208,7 @@ class FileServer extends ChangeNotifier {
             ..httpOnly = true
             ..secure = secure
             ..sameSite = SameSite.strict);
-          log(ip, 'Connected');
+          log(ip, 'Asks to connect');
           json({});
         }
       } else {
@@ -189,6 +216,8 @@ class FileServer extends ChangeNotifier {
         final device = devices[token];
         if (device == null) {
           json({'error': 'Sign in again'}, 401);
+        } else if (!device.approved) {
+          json({'error': 'Waiting for approval'}, 403);
         } else {
           device.seen = DateTime.now();
           if (route == 'GET /api/state') {
@@ -283,7 +312,7 @@ class FileServer extends ChangeNotifier {
       }
     } catch (e) {
       try {
-        json({'error': e is FileSystemException ? e.message : 'Request failed'}, 400);
+        json({'error': e is FileSystemException ? '${e.message} ${e.osError?.message ?? ''}' : 'Request failed'}, 400);
       } catch (_) {}
     }
     try {
