@@ -10,6 +10,16 @@ import 'package:path_provider/path_provider.dart';
 
 const root = '/storage/emulated/0';
 const port = 8443;
+// Safe to show in the browser. No HTML or SVG: they could run scripts here.
+const _preview = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8',
+  '.json': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.csv': 'text/plain; charset=utf-8', '.xml': 'text/plain; charset=utf-8',
+};
 const httpPort = 8080;
 const _apps = MethodChannel('apps');
 
@@ -298,10 +308,13 @@ class FileServer extends ChangeNotifier {
     } else {
       log(ip, 'Downloaded ${name ?? p.relative(file.path, from: root)}');
     }
-    res.headers.contentType = ContentType.binary;
+    final type = req.uri.queryParameters['view'] == '1'
+        ? _preview[p.extension(file.path).toLowerCase()]
+        : null;
+    res.headers.set('Content-Type', type ?? 'application/octet-stream');
     res.headers.set('Accept-Ranges', 'bytes');
     res.headers.set('Content-Disposition',
-        "attachment; filename*=UTF-8''${Uri.encodeComponent(name ?? p.basename(file.path))}");
+        "${type == null ? 'attachment' : 'inline'}; filename*=UTF-8''${Uri.encodeComponent(name ?? p.basename(file.path))}");
     res.contentLength = end - start + 1;
     await res.addStream(file.openRead(start, end + 1));
   }

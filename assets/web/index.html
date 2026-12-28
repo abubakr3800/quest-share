@@ -24,6 +24,16 @@ nav button[aria-selected=true]{background:var(--fg);color:var(--bg)}
 #search{flex:1;min-width:150px}#drop.over{outline:3px dashed var(--red)}
 #err{position:fixed;top:10px;right:10px;background:var(--red);color:#fff;padding:8px 14px;border-radius:8px}#err:empty{display:none}
 @media(max-width:600px){nav button{flex:1;padding:8px 4px}.row{flex-wrap:wrap}}
+.row:hover{background:var(--bg)}.ico{width:44px;height:44px;flex:none;border-radius:10px;background:var(--bg);display:grid;place-items:center;font-size:11px;font-weight:500;text-transform:uppercase}
+.ico.dir{background:var(--red);color:#fff}.dots{border:0;font-size:20px;width:42px;padding:0}
+@media(max-width:600px){.row{flex-wrap:nowrap}#al .row{flex-wrap:wrap}}
+#menu{position:fixed;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 30px #0005;padding:6px;min-width:180px}
+#menu button{display:block;width:100%;text-align:left;border:0}#menu button:hover{background:var(--bg)}
+dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(900px,94vw)}
+dialog::backdrop{background:#000b}#ask{width:min(380px,94vw)}#ask input{width:100%;margin:8px 0}
+#view img,#view video{max-width:100%;max-height:70vh;display:block;margin:auto}#view audio{width:100%}
+#view iframe{width:100%;height:70vh;border:0;background:#fff}#view pre{max-height:70vh;overflow:auto;white-space:pre-wrap}
+.end{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
 </style></head><body>
 <header><small>SHORT CIRCUIT COMPANY</small><b>Quest Share</b></header>
 <main>
@@ -39,7 +49,10 @@ nav button[aria-selected=true]{background:var(--fg);color:var(--bg)}
 <section id="Apps" hidden><div class="list" id="al"></div></section>
 <section id="Devices" hidden><div class="list" id="devs"></div></section>
 <section id="Activity" hidden><div class="list" id="logs"></div></section>
-</div></main><div id="err" role="alert"></div>
+</div></main>
+<div id="menu" hidden></div>
+<dialog id="view"><b id="vt" style="overflow-wrap:anywhere"></b><div id="vb"></div><div class="end"><button id="vd" class="pri">Download</button><button id="vc">Close</button></div></dialog>
+<dialog id="ask"><form method="dialog"><p id="at"></p><input id="ai"><div class="end"><button value="">Cancel</button><button value="ok" class="pri" id="ay"></button></div></form></dialog><div id="err" role="alert"></div>
 <script>
 const $=id=>document.getElementById(id), enc=encodeURIComponent;
 let cwd='', items=[], sel=new Set(), clip=null, busy=false;
@@ -64,15 +77,62 @@ async function load(){
   parts.forEach((n,i)=>$('crumbs').append('/',el('button',n,()=>go(parts.slice(0,i+1).join('/')))));
   draw();
 }
+const fileUrl=p=>'/api/file?path='+enc(p);
+const kinds={image:/\.(jpe?g|png|gif|webp)$/i,video:/\.(mp4|webm|mov)$/i,audio:/\.(mp3|wav|m4a|ogg)$/i,iframe:/\.pdf$/i,pre:/\.(txt|log|json|md|csv|xml)$/i};
+async function preview(path,f){
+  const kind=Object.keys(kinds).find(k=>kinds[k].test(f.name)),url=fileUrl(path)+'&view=1';
+  $('vt').textContent=f.name;$('vb').replaceChildren();$('vd').onclick=()=>save(fileUrl(path));
+  let m;
+  if(!kind)m=el('p',`No preview for this file type (${size(f.size)}).`);
+  else if(kind=='pre'){
+    const r=f.size?await fetch(url,{headers:{Range:'bytes=0-199999'}}):null;
+    m=el('pre',r?await r.text():'Empty file');
+  }else{
+    m=el(kind=='image'?'img':kind,'');m.src=url;
+    if(kind=='video'||kind=='audio'){m.controls=true;m.autoplay=true}
+  }
+  $('vb').append(m);$('view').showModal();
+}
+$('vc').onclick=()=>$('view').close();
+$('view').onclose=()=>$('vb').replaceChildren();
+function ask(text,ok,value){
+  $('at').textContent=text;$('ay').textContent=ok;$('ai').hidden=value==null;$('ai').value=value??'';
+  $('ask').returnValue='';$('ask').showModal();
+  return new Promise(done=>$('ask').onclose=()=>done($('ask').returnValue?(value==null?true:$('ai').value.trim()):null));
+}
+function put(mode,paths){clip={mode,items:paths};sel.clear();draw()}
+async function rename(path){
+  const old=path.split('/').pop(),n=await ask('Rename','Rename',old);
+  if(n&&n!=old){await api(`/api/rename?path=${enc(path)}&to=${enc(join(n))}`,'POST');sel.clear();load()}
+}
+async function remove(paths){
+  if(!await ask(`Delete ${paths.length==1?paths[0].split('/').pop():paths.length+' items'}? This cannot be undone.`,'Delete'))return;
+  try{for(const p of paths)await api(fileUrl(p),'DELETE')}finally{sel.clear();load()}
+}
+function menu(e,path,f){
+  e.stopPropagation();
+  const open=()=>f.dir?go(path):preview(path,f);
+  const list=[[f.dir?'Open':'Preview',open],!f.dir&&['Download',()=>save(fileUrl(path))],
+    ['Copy',()=>put('copy',[path])],['Cut',()=>put('cut',[path])],['Rename',()=>rename(path)],['Delete',()=>remove([path])]];
+  const m=$('menu'),r=e.target.getBoundingClientRect();
+  m.replaceChildren(...list.filter(Boolean).map(([t,run])=>el('button',t,()=>{m.hidden=true;run()})));
+  m.hidden=false;
+  m.style.left=Math.max(8,r.right-m.offsetWidth)+'px';
+  m.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-m.offsetHeight-8))+'px';
+}
+document.addEventListener('click',()=>$('menu').hidden=true);
+addEventListener('scroll',()=>$('menu').hidden=true);
 function draw(){
   const q=$('search').value.toLowerCase();$('drop').replaceChildren();
   for(const f of items.filter(f=>f.name.toLowerCase().includes(q))){
-    const path=join(f.name), box=el('input','');
+    const path=join(f.name),box=el('input','');
     box.type='checkbox';box.checked=sel.has(path);box.setAttribute('aria-label','Select '+f.name);
     box.onchange=()=>{box.checked?sel.add(path):sel.delete(path);bar()};
-    const d=row($('drop'),f.name+(f.dir?'/':''),f.dir?'Folder':size(f.size));
-    d.prepend(box);
-    d.querySelector('.name').onclick=()=>f.dir?go(path):save('/api/file?path='+enc(path));
+    const dots=el('button','⋮',e=>menu(e,path,f),'dots');dots.setAttribute('aria-label','Actions for '+f.name);
+    const d=row($('drop'),f.name,f.dir?'Folder':size(f.size),dots);
+    const ext=f.name.includes('.')?f.name.split('.').pop().slice(0,4):'file';
+    d.prepend(box,el('span',f.dir?'DIR':ext,null,f.dir?'ico dir':'ico'));
+    d.querySelector('.name').onclick=()=>f.dir?go(path):preview(path,f);
   }
   if(!$('drop').children.length)row($('drop'),'Nothing here','Upload files or drop them here');
   bar();
@@ -82,8 +142,7 @@ function bar(){
   $('ren').hidden=sel.size!=1;
   $('paste').hidden=!clip;if(clip)$('paste').textContent=`Paste ${clip.items.length} here`;
 }
-const take=mode=>{clip={mode,items:[...sel]};sel.clear();draw()};
-$('copy').onclick=()=>take('copy');$('cut').onclick=()=>take('cut');
+$('copy').onclick=()=>put('copy',[...sel]);$('cut').onclick=()=>put('cut',[...sel]);
 $('clear').onclick=()=>{sel.clear();draw()};
 $('all').onclick=()=>{items.forEach(f=>sel.add(join(f.name)));draw()};
 $('paste').onclick=async()=>{
@@ -91,10 +150,10 @@ $('paste').onclick=async()=>{
   try{await api('/api/paste','POST',JSON.stringify({...clip,to:cwd}));if(clip.mode=='cut')clip=null}
   finally{$('paste').disabled=false;$('prog').textContent='';load()}
 };
-$('ren').onclick=async()=>{const p=[...sel][0],old=p.split('/').pop(),n=prompt('New name',old);if(n&&n!=old){await api(`/api/rename?path=${enc(p)}&to=${enc(join(n))}`,'POST');sel.clear();load()}};
-$('del').onclick=async()=>{if(!confirm(`Delete ${sel.size} item(s)? This cannot be undone.`))return;try{for(const p of sel)await api('/api/file?path='+enc(p),'DELETE')}finally{sel.clear();load()}};
+$('ren').onclick=()=>rename([...sel][0]);
+$('del').onclick=()=>remove([...sel]);
 $('dl').onclick=()=>[...sel].filter(p=>items.some(f=>!f.dir&&join(f.name)==p)).forEach((p,i)=>setTimeout(()=>save('/api/file?path='+enc(p)),i*600));
-$('mk').onclick=async()=>{const n=prompt('Folder name');if(n){await api('/api/mkdir?path='+enc(join(n)),'POST');load()}};
+$('mk').onclick=async()=>{const n=await ask('New folder','Create','');if(n){await api('/api/mkdir?path='+enc(join(n)),'POST');load()}};
 $('search').oninput=draw;
 async function upload(files){
   if(busy)return;busy=true;const dir=cwd;let bad=0;
