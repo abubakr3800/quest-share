@@ -1,0 +1,15 @@
+name: quest_files
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.5.0
+dependencies:
+  flutter: {sdk: flutter}
+  basic_utils: ^5.7.0
+  path: ^1.9.0
+  path_provider: ^2.1.4
+  permission_handler: ^11.3.1
+  wakelock_plus: ^1.2.8
+flutter:
+  uses-material-design: true
+  assets: [assets/web/index.html]
