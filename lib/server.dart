@@ -4,12 +4,14 @@ import 'dart:isolate';
 import 'dart:math';
 import 'package:basic_utils/basic_utils.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show rootBundle, MethodChannel;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 const root = '/storage/emulated/0';
 const port = 8443;
+const httpPort = 8080;
+const _apps = MethodChannel('apps');
 
 class Device {
   Device(this.ip, this.agent);
@@ -30,7 +32,7 @@ List<String> _makeCert() {
 }
 
 class FileServer extends ChangeNotifier {
-  HttpServer? _http;
+  HttpServer? _http, _plain;
   String pin = '';
   List<String> ips = [];
   final devices = <String, Device>{}; // session token -> device
@@ -72,7 +74,9 @@ class FileServer extends ChangeNotifier {
     pin = _random(6, '0123456789');
     _fails.clear();
     _http = await HttpServer.bindSecure(InternetAddress.anyIPv4, port, ctx);
-    _http!.listen(_handle);
+    _http!.listen((r) => _handle(r, true));
+    _plain = await HttpServer.bind(InternetAddress.anyIPv4, httpPort);
+    _plain!.listen((r) => _handle(r, false));
     ips = [
       for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4))
         for (final a in i.addresses) a.address
@@ -82,7 +86,8 @@ class FileServer extends ChangeNotifier {
 
   Future<void> stop() async {
     await _http?.close(force: true);
-    _http = null;
+    await _plain?.close(force: true);
+    _http = _plain = null;
     devices.clear();
     log('Headset', 'Server stopped');
   }
@@ -91,6 +96,10 @@ class FileServer extends ChangeNotifier {
     final d = devices.remove(token);
     if (d != null) log('Headset', 'Disconnected ${d.ip}');
   }
+
+  /// Sideloaded apps only (Meta Store apps are excluded on the native side).
+  Future<List<Map>> installedApps() async =>
+      (await _apps.invokeListMethod<Map>('list')) ?? [];
 
   /// Keeps every path inside shared storage.
   String _safe(String? rel) {
@@ -101,7 +110,7 @@ class FileServer extends ChangeNotifier {
     return full;
   }
 
-  Future<void> _handle(HttpRequest req) async {
+  Future<void> _handle(HttpRequest req, bool secure) async {
     final res = req.response;
     final ip = req.connectionInfo?.remoteAddress.address ?? '?';
     final q = req.uri.queryParameters;
@@ -118,6 +127,11 @@ class FileServer extends ChangeNotifier {
       if (route == 'GET /') {
         res.headers.contentType = ContentType.html;
         res.write(await rootBundle.loadString('assets/web/index.html'));
+      } else if (const ['Anton-Regular', 'Poppins-Regular', 'Poppins-Medium']
+          .any((f) => route == 'GET /font/$f.ttf')) {
+        final data = await rootBundle.load('assets/fonts/${p.basename(req.uri.path)}');
+        res.headers.contentType = ContentType('font', 'ttf');
+        res.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
       } else if (route == 'POST /api/login') {
         if ((_fails[ip] ?? 0) >= 5) {
           json({'error': 'Too many attempts. Restart the server.'}, 429);
@@ -128,16 +142,16 @@ class FileServer extends ChangeNotifier {
         } else {
           final token = _random(32, 'abcdefghijklmnopqrstuvwxyz0123456789');
           devices[token] = Device(ip, req.headers.value('user-agent') ?? '');
-          res.cookies.add(Cookie('t', token)
+          res.cookies.add(Cookie(secure ? 'ts' : 't', token)
             ..path = '/'
             ..httpOnly = true
-            ..secure = true
+            ..secure = secure
             ..sameSite = SameSite.strict);
           log(ip, 'Connected');
           json({});
         }
       } else {
-        final token = req.cookies.where((c) => c.name == 't').firstOrNull?.value;
+        final token = req.cookies.where((c) => c.name == (secure ? 'ts' : 't')).firstOrNull?.value;
         final device = devices[token];
         if (device == null) {
           json({'error': 'Sign in again'}, 401);
@@ -160,6 +174,23 @@ class FileServer extends ChangeNotifier {
               }
             }
             json(items);
+          } else if (route == 'GET /api/apps') {
+            json([
+              for (final a in await installedApps())
+                {
+                  'pkg': a['pkg']!,
+                  'label': a['label']!,
+                  'files': [
+                    for (final f in a['files'] as List)
+                      {'name': p.basename(f as String), 'size': File(f).lengthSync()}
+                  ],
+                }
+            ]);
+          } else if (route == 'GET /api/apk') {
+            final app = (await installedApps()).firstWhere((a) => a['pkg'] == q['pkg']);
+            final path = (app['files'] as List)[int.parse(q['n'] ?? '0')] as String;
+            final suffix = q['n'] == '0' ? '' : '-${p.basenameWithoutExtension(path)}';
+            await _download(req, File(path), ip, '${app['pkg']}$suffix.apk');
           } else if (route == 'GET /api/file') {
             await _download(req, File(_safe(q['path'])), ip);
           } else if (route == 'PUT /api/file') {
@@ -216,7 +247,7 @@ class FileServer extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> _download(HttpRequest req, File file, String ip) async {
+  Future<void> _download(HttpRequest req, File file, String ip, [String? name]) async {
     final res = req.response;
     final size = await file.length();
     var start = 0, end = size - 1;
@@ -231,12 +262,12 @@ class FileServer extends ChangeNotifier {
       res.statusCode = 206;
       res.headers.set('Content-Range', 'bytes $start-$end/$size');
     } else {
-      log(ip, 'Downloaded ${p.relative(file.path, from: root)}');
+      log(ip, 'Downloaded ${name ?? p.relative(file.path, from: root)}');
     }
     res.headers.contentType = ContentType.binary;
     res.headers.set('Accept-Ranges', 'bytes');
     res.headers.set('Content-Disposition',
-        "attachment; filename*=UTF-8''${Uri.encodeComponent(p.basename(file.path))}");
+        "attachment; filename*=UTF-8''${Uri.encodeComponent(name ?? p.basename(file.path))}");
     res.contentLength = end - start + 1;
     await res.addStream(file.openRead(start, end + 1));
   }

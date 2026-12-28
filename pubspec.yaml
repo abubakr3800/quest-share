@@ -1,6 +1,6 @@
 name: quest_files
 publish_to: none
-version: 1.0.0+1
+version: 1.1.0+2
 environment:
   sdk: ^3.5.0
 dependencies:
@@ -12,4 +12,11 @@ dependencies:
   wakelock_plus: ^1.2.8
 flutter:
   uses-material-design: true
-  assets: [assets/web/index.html]
+  assets: [assets/web/index.html, assets/fonts/]
+  fonts:
+    - family: Anton
+      fonts: [{asset: assets/fonts/Anton-Regular.ttf}]
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+        - {asset: assets/fonts/Poppins-Medium.ttf, weight: 500}

@@ -3,8 +3,25 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'server.dart';
 
+const red = Color(0xFFEB1B26);
+
+ThemeData sc(Brightness b) {
+  final dark = b == Brightness.dark;
+  final bg = dark ? const Color(0xFF0A0A0A) : Colors.white;
+  final fg = dark ? Colors.white : Colors.black;
+  return ThemeData(
+    brightness: b,
+    fontFamily: 'Poppins',
+    scaffoldBackgroundColor: bg,
+    colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: b)
+        .copyWith(primary: red, onPrimary: Colors.white, surface: bg, onSurface: fg),
+  );
+}
+
 void main() => runApp(MaterialApp(
-    theme: ThemeData(colorSchemeSeed: Colors.teal, brightness: Brightness.dark),
+    debugShowCheckedModeBanner: false,
+    theme: sc(Brightness.light),
+    darkTheme: sc(Brightness.dark),
     home: const Home()));
 
 class Home extends StatefulWidget {
@@ -38,52 +55,72 @@ class _HomeState extends State<Home> {
   void show(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
+  Widget connect() => ListView(padding: const EdgeInsets.all(26), children: [
+        const Text('SHORT CIRCUIT COMPANY',
+            style: TextStyle(letterSpacing: 2, color: Colors.grey)),
+        const Text('QUEST SHARE',
+            style: TextStyle(fontFamily: 'Anton', fontSize: 48, height: 1.1)),
+        const Divider(color: red, thickness: 4, height: 26),
+        if (server.running) ...[
+          for (final ip in server.ips) ...[
+            const Text('Secure (recommended)'),
+            SelectableText('https://$ip:$port', style: const TextStyle(fontSize: 22)),
+            const SizedBox(height: 10),
+            const Text('Fast, not encrypted'),
+            SelectableText('http://$ip:$httpPort', style: const TextStyle(fontSize: 22)),
+          ],
+          const SizedBox(height: 26),
+          const Text('PIN'),
+          Text(server.pin,
+              style: const TextStyle(
+                  fontFamily: 'Anton', fontSize: 64, letterSpacing: 8, color: red)),
+        ] else
+          const Text('Start the server to share files and apps on your network.'),
+        const SizedBox(height: 26),
+        FilledButton(
+            onPressed: busy ? null : toggle,
+            child: Text(server.running ? 'Stop server' : 'Start server')),
+      ]);
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
-        child: ListenableBuilder(
-          listenable: server,
-          builder: (context, _) => Scaffold(
-            appBar: AppBar(
-              title: const Text('Quest Files'),
-              bottom: const TabBar(tabs: [Tab(text: 'Devices'), Tab(text: 'Activity')]),
-            ),
-            body: Column(children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(children: [
-                  if (server.running) ...[
-                    for (final ip in server.ips)
-                      SelectableText('https://$ip:$port', style: const TextStyle(fontSize: 28)),
-                    Text('PIN ${server.pin}', style: const TextStyle(fontSize: 40)),
-                  ],
-                  const SizedBox(height: 12),
-                  FilledButton(
-                      onPressed: busy ? null : toggle,
-                      child: Text(server.running ? 'Stop server' : 'Start server')),
-                ]),
-              ),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: server,
+        builder: (context, _) => Scaffold(
+          body: SafeArea(
+            child: Row(children: [
+              Expanded(child: connect()),
+              const VerticalDivider(width: 1),
               Expanded(
-                child: TabBarView(children: [
-                  ListView(children: [
-                    for (final e in server.devices.entries)
-                      ListTile(
-                        leading: Icon(Icons.circle,
-                            size: 14, color: e.value.online ? Colors.green : Colors.grey),
-                        title: Text(e.value.ip),
-                        subtitle: Text(e.value.agent, maxLines: 1),
-                        trailing: TextButton(
-                            onPressed: () => server.kick(e.key), child: const Text('Disconnect')),
-                      ),
+                child: DefaultTabController(
+                  length: 2,
+                  child: Column(children: [
+                    const TabBar(tabs: [Tab(text: 'Devices'), Tab(text: 'Activity')]),
+                    Expanded(
+                      child: TabBarView(children: [
+                        ListView(children: [
+                          for (final e in server.devices.entries)
+                            ListTile(
+                              leading: Icon(Icons.circle,
+                                  size: 12, color: e.value.online ? red : Colors.grey),
+                              title: Text(e.value.ip),
+                              subtitle: Text(e.value.agent, maxLines: 1),
+                              trailing: TextButton(
+                                  onPressed: () => server.kick(e.key),
+                                  child: const Text('Disconnect')),
+                            ),
+                        ]),
+                        ListView(children: [
+                          for (final l in server.logs)
+                            ListTile(
+                              title: Text(l['action']!),
+                              subtitle: Text(
+                                  '${l['who']}, ${l['time']!.substring(0, 19).replaceFirst('T', ' ')}'),
+                            ),
+                        ]),
+                      ]),
+                    ),
                   ]),
-                  ListView(children: [
-                    for (final l in server.logs)
-                      ListTile(
-                        title: Text(l['action']!),
-                        subtitle: Text('${l['who']}, ${l['time']!.substring(0, 19).replaceFirst('T', ' ')}'),
-                      ),
-                  ]),
-                ]),
+                ),
               ),
             ]),
           ),
