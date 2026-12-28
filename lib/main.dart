@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'server.dart';
@@ -13,6 +14,12 @@ ThemeData sc(Brightness b) {
     brightness: b,
     fontFamily: 'Poppins',
     scaffoldBackgroundColor: bg,
+    cardTheme: CardThemeData(
+        elevation: 0,
+        margin: const EdgeInsets.only(bottom: 12),
+        color: dark ? const Color(0xFF1A1A1A) : const Color(0xFFF5F5F5)),
+    filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56))),
     colorScheme: ColorScheme.fromSeed(seedColor: red, brightness: b)
         .copyWith(primary: red, onPrimary: Colors.white, surface: bg, onSurface: fg),
   );
@@ -55,75 +62,139 @@ class _HomeState extends State<Home> {
   void show(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  Widget connect() => ListView(padding: const EdgeInsets.all(26), children: [
-        const Text('SHORT CIRCUIT COMPANY',
-            style: TextStyle(letterSpacing: 2, color: Colors.grey)),
-        const Text('QUEST SHARE',
-            style: TextStyle(fontFamily: 'Anton', fontSize: 48, height: 1.1)),
-        const Divider(color: red, thickness: 4, height: 26),
+  int tab = 0;
+
+  Widget address(String title, String url) => Card(
+        child: ListTile(
+          title: Text(title),
+          subtitle: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(url, style: const TextStyle(fontSize: 20))),
+          trailing: IconButton(
+              tooltip: 'Copy address',
+              icon: const Icon(Icons.copy),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: url));
+                show('Address copied');
+              }),
+        ),
+      );
+
+  Widget page(List<Widget> children) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(padding: const EdgeInsets.all(20), children: children),
+        ),
+      );
+
+  Widget connect() => page([
         if (server.running) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(children: [
+                const Text('Enter this PIN in the browser'),
+                FittedBox(
+                    child: Text(server.pin,
+                        style: const TextStyle(
+                            fontFamily: 'Anton', fontSize: 64, letterSpacing: 8, color: red))),
+              ]),
+            ),
+          ),
           for (final ip in server.ips) ...[
-            const Text('Secure (recommended)'),
-            SelectableText('https://$ip:$port', style: const TextStyle(fontSize: 22)),
-            const SizedBox(height: 10),
-            const Text('Fast, not encrypted'),
-            SelectableText('http://$ip:$httpPort', style: const TextStyle(fontSize: 22)),
+            address('Secure (recommended)', 'https://$ip:$port'),
+            address('Not encrypted', 'http://$ip:$httpPort'),
           ],
-          const SizedBox(height: 26),
-          const Text('PIN'),
-          Text(server.pin,
-              style: const TextStyle(
-                  fontFamily: 'Anton', fontSize: 64, letterSpacing: 8, color: red)),
         ] else
-          const Text('Start the server to share files and apps on your network.'),
-        const SizedBox(height: 26),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 40),
+            child: Text('Start the server, then open its address from a device on the same Wi-Fi.',
+                textAlign: TextAlign.center),
+          ),
+        const SizedBox(height: 8),
         FilledButton(
             onPressed: busy ? null : toggle,
-            child: Text(server.running ? 'Stop server' : 'Start server')),
+            child: busy
+                ? const CircularProgressIndicator()
+                : Text(server.running ? 'Stop server' : 'Start server')),
+      ]);
+
+  Widget empty(String text) =>
+      Padding(padding: const EdgeInsets.all(40), child: Text(text, textAlign: TextAlign.center));
+
+  Widget devices() => page([
+        if (server.devices.isEmpty) empty('No devices connected'),
+        for (final e in server.devices.entries)
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.devices, color: e.value.online ? red : Colors.grey),
+              title: Text(e.value.ip),
+              subtitle: Text(e.value.agent, maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                  tooltip: 'Disconnect',
+                  icon: const Icon(Icons.link_off),
+                  onPressed: () => server.kick(e.key)),
+            ),
+          ),
+      ]);
+
+  Widget activity() => page([
+        if (server.logs.isEmpty) empty('No activity yet'),
+        for (final l in server.logs)
+          Card(
+            child: ListTile(
+              title: Text(l['action']!),
+              subtitle: Text('${l['who']}, ${l['time']!.substring(0, 19).replaceFirst('T', ' ')}'),
+            ),
+          ),
       ]);
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: server,
-        builder: (context, _) => Scaffold(
-          body: SafeArea(
-            child: Row(children: [
-              Expanded(child: connect()),
-              const VerticalDivider(width: 1),
-              Expanded(
-                child: DefaultTabController(
-                  length: 2,
-                  child: Column(children: [
-                    const TabBar(tabs: [Tab(text: 'Devices'), Tab(text: 'Activity')]),
-                    Expanded(
-                      child: TabBarView(children: [
-                        ListView(children: [
-                          for (final e in server.devices.entries)
-                            ListTile(
-                              leading: Icon(Icons.circle,
-                                  size: 12, color: e.value.online ? red : Colors.grey),
-                              title: Text(e.value.ip),
-                              subtitle: Text(e.value.agent, maxLines: 1),
-                              trailing: TextButton(
-                                  onPressed: () => server.kick(e.key),
-                                  child: const Text('Disconnect')),
-                            ),
-                        ]),
-                        ListView(children: [
-                          for (final l in server.logs)
-                            ListTile(
-                              title: Text(l['action']!),
-                              subtitle: Text(
-                                  '${l['who']}, ${l['time']!.substring(0, 19).replaceFirst('T', ' ')}'),
-                            ),
-                        ]),
-                      ]),
-                    ),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
-        ),
+        builder: (context, _) => LayoutBuilder(builder: (context, box) {
+          final wide = box.maxWidth >= 700;
+          const labels = ['Server', 'Devices', 'Activity'];
+          const icons = [Icons.wifi_tethering, Icons.devices, Icons.history];
+          final body = [connect, devices, activity][tab]();
+          return Scaffold(
+            appBar: AppBar(
+              backgroundColor: Colors.black,
+              foregroundColor: Colors.white,
+              title: const Text('QUEST SHARE', style: TextStyle(fontFamily: 'Anton')),
+              bottom: const PreferredSize(
+                  preferredSize: Size.fromHeight(4),
+                  child: ColoredBox(color: red, child: SizedBox(height: 4, width: double.infinity))),
+            ),
+            body: SafeArea(
+              child: wide
+                  ? Row(children: [
+                      NavigationRail(
+                        selectedIndex: tab,
+                        labelType: NavigationRailLabelType.all,
+                        onDestinationSelected: (i) => setState(() => tab = i),
+                        destinations: [
+                          for (var i = 0; i < 3; i++)
+                            NavigationRailDestination(icon: Icon(icons[i]), label: Text(labels[i])),
+                        ],
+                      ),
+                      Expanded(child: body),
+                    ])
+                  : body,
+            ),
+            bottomNavigationBar: wide
+                ? null
+                : NavigationBar(
+                    selectedIndex: tab,
+                    onDestinationSelected: (i) => setState(() => tab = i),
+                    destinations: [
+                      for (var i = 0; i < 3; i++)
+                        NavigationDestination(icon: Icon(icons[i]), label: labels[i]),
+                    ],
+                  ),
+          );
+        }),
       );
 }

@@ -1,96 +1,138 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quest Share | Short Circuit Company</title><style>
 @font-face{font-family:Anton;src:url(/font/Anton-Regular.ttf)}
 @font-face{font-family:Poppins;src:url(/font/Poppins-Regular.ttf)}
 @font-face{font-family:Poppins;font-weight:500;src:url(/font/Poppins-Medium.ttf)}
-:root{color-scheme:light dark;--bg:#fff;--soft:#f5f5f5;--fg:#000;--mut:#666;--line:#ddd;--red:#eb1b26}
-@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--soft:#1a1a1a;--fg:#fff;--mut:#999;--line:#333}}
-body{font:15px/1.7 Poppins,sans-serif;background:var(--bg);color:var(--fg);width:80%;margin:32px auto}
-@media(max-width:700px){body{width:auto;margin:16px 10%}}
-h1,h2{font-family:Anton,sans-serif;font-weight:400;text-transform:uppercase;line-height:1}
-h1{font-size:45px;margin:0 0 8px;padding-bottom:16px;border-bottom:4px solid var(--red)}
-h2{font-size:24px;margin:40px 0 10px}
-button,input{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 14px;cursor:pointer}
-button:hover{border-color:var(--red)}
-#go{background:var(--red);border-color:var(--red);color:#fff}
+:root{color-scheme:light dark;--bg:#f5f5f5;--card:#fff;--fg:#000;--mut:#666;--line:#ddd;--red:#eb1b26}
+@media(prefers-color-scheme:dark){:root{--bg:#0a0a0a;--card:#1a1a1a;--fg:#fff;--mut:#999;--line:#333}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:15px/1.6 Poppins,sans-serif;background:var(--bg);color:var(--fg)}
+header{background:#000;color:#fff;border-bottom:4px solid var(--red);padding:14px max(16px,10%)}
+header b{font:26px/1 Anton,sans-serif;text-transform:uppercase}header small{display:block;color:#ccc;letter-spacing:.08em}
+main{width:min(1100px,100% - 24px);margin:20px auto 120px}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:42px}
+button{cursor:pointer}button:hover{border-color:var(--red)}.pri{background:var(--red);border-color:var(--red);color:#fff}
 :focus-visible{outline:2px solid var(--red)}
-.row{display:flex;gap:10px;align-items:center;padding:10px;border-bottom:1px solid var(--line)}
-.row:hover{background:var(--soft)}
-.row b{flex:1;font-weight:500;overflow-wrap:anywhere;cursor:pointer}
-.row span,small{color:var(--mut)}
-#drop{border:1px dashed var(--red);background:var(--soft);padding:26px;text-align:center;margin:16px 0}
-#login{margin-top:40px}
+nav,.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;align-items:center}
+nav button[aria-selected=true]{background:var(--fg);color:var(--bg)}
+.list{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.row{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.row input{min-height:0;width:20px;height:20px;accent-color:var(--red)}
+.name{flex:1;min-width:0;overflow-wrap:anywhere;cursor:pointer}.name small{display:block;color:var(--mut)}
+#login{max-width:360px;margin:60px auto;display:grid;gap:12px}
+#sel{position:fixed;left:0;right:0;bottom:0;margin:0;justify-content:center;background:var(--card);border-top:3px solid var(--red);padding:10px}
+#search{flex:1;min-width:150px}#drop.over{outline:3px dashed var(--red)}
+#err{position:fixed;top:10px;right:10px;background:var(--red);color:#fff;padding:8px 14px;border-radius:8px}#err:empty{display:none}
+@media(max-width:600px){nav button{flex:1;padding:8px 4px}.row{flex-wrap:wrap}}
 </style></head><body>
-<small>SHORT CIRCUIT COMPANY</small><h1>Quest Share</h1>
-<div id="login"><input id="pin" inputmode="numeric" placeholder="PIN from the headset"> <button id="go">Connect</button></div>
+<header><small>SHORT CIRCUIT COMPANY</small><b>Quest Share</b></header>
+<main>
+<div id="login"><input id="pin" inputmode="numeric" placeholder="PIN shown on the device"><button id="go" class="pri">Connect</button></div>
 <div id="app" hidden>
-<button id="up">Up</button> <button id="mk">New folder</button> <span id="path"></span>
-<div id="drop">Drop files here, or <input type="file" id="pick" multiple><div id="prog"></div></div>
-<div id="list"></div>
-<h2>Apps</h2><button id="apps">Show sideloaded apps</button><div id="al"></div>
-<h2>Connected devices</h2><div id="devs"></div>
-<h2>Activity</h2><div id="logs"></div>
-</div>
-<p id="err" role="alert"></p>
+<nav></nav>
+<section id="Files">
+<div class="bar" id="crumbs"></div>
+<div class="bar"><button class="pri" id="upb">Upload</button><input type="file" id="pick" multiple hidden><button id="mk">New folder</button><button id="paste" hidden></button><button id="all">Select all</button><input id="search" placeholder="Search this folder"></div>
+<p id="prog"></p><div class="list" id="drop"></div>
+<div class="bar" id="sel" hidden><b id="count"></b><button id="copy">Copy</button><button id="cut">Cut</button><button id="ren">Rename</button><button id="dl">Download</button><button id="del">Delete</button><button id="clear">Cancel</button></div>
+</section>
+<section id="Apps" hidden><div class="list" id="al"></div></section>
+<section id="Devices" hidden><div class="list" id="devs"></div></section>
+<section id="Activity" hidden><div class="list" id="logs"></div></section>
+</div></main><div id="err" role="alert"></div>
 <script>
 const $=id=>document.getElementById(id), enc=encodeURIComponent;
-let cwd='', busy=false;
-const full=n=>cwd?cwd+'/'+n:n;
+let cwd='', items=[], sel=new Set(), clip=null, busy=false;
+const join=n=>cwd?cwd+'/'+n:n;
+function fail(m){$('err').textContent=m;setTimeout(()=>$('err').textContent='',5000)}
 async function api(url,method='GET',body){
   const r=await fetch(url,{method,body}), d=await r.json();
-  if(r.status==401){$('app').hidden=true;$('login').hidden=false}
-  if(!r.ok){$('err').textContent=d.error;throw d.error}
-  $('err').textContent='';return d;
+  if(r.status==401){$('app').hidden=true;$('login').hidden=false;$('sel').hidden=true}
+  if(!r.ok){fail(d.error);throw d.error}
+  return d;
 }
-function el(tag,text,click){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;return e}
-function row(parent,...kids){const d=el('div','');d.className='row';d.append(...kids);parent.append(d)}
+function el(tag,text,click,cls){const e=document.createElement(tag);e.textContent=text;if(click)e.onclick=click;if(cls)e.className=cls;return e}
+function row(box,title,sub,...kids){const d=el('div','',null,'row'),n=el('div',title,null,'name');n.append(el('small',sub));d.append(n,...kids);box.append(d);return d}
 const size=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':Math.ceil(n/1e3)+' KB';
+const save=url=>{const a=el('a','');a.href=url;a.download='';a.click()};
+function go(path){cwd=path;sel.clear();$('search').value='';load()}
 async function load(){
-  const items=await api('/api/list?path='+enc(cwd));
+  items=await api('/api/list?path='+enc(cwd));
   items.sort((a,b)=>b.dir-a.dir||a.name.localeCompare(b.name));
-  $('path').textContent='/'+cwd;$('list').replaceChildren();
-  for(const f of items){
-    const path=full(f.name);
-    const open=()=>{if(f.dir){cwd=path;load()}else location.href='/api/file?path='+enc(path)};
-    row($('list'),el('b',f.name+(f.dir?'/':''),open),el('span',f.dir?'':size(f.size)),
-      el('button','Rename',async()=>{const n=prompt('New name',f.name);if(n){await api(`/api/rename?path=${enc(path)}&to=${enc(full(n))}`,'POST');load()}}),
-      el('button','Delete',async()=>{if(confirm('Delete '+f.name+'?')){await api('/api/file?path='+enc(path),'DELETE');load()}}));
-  }
+  $('crumbs').replaceChildren(el('button','Storage',()=>go('')));
+  const parts=cwd?cwd.split('/'):[];
+  parts.forEach((n,i)=>$('crumbs').append('/',el('button',n,()=>go(parts.slice(0,i+1).join('/')))));
+  draw();
 }
-async function upload(files){
-  if(busy)return; busy=true;
-  const dir=cwd;
-  for(const f of files){
-    await new Promise(done=>{
-      const x=new XMLHttpRequest(), t=Date.now();
-      x.open('PUT','/api/file?path='+enc(dir?dir+'/'+f.name:f.name));
-      x.upload.onprogress=e=>$('prog').textContent=`${f.name}: ${Math.round(e.loaded/e.total*100)}% at ${size(e.loaded/((Date.now()-t)/1000||1))}/s`;
-      x.onloadend=()=>{$('prog').textContent=x.status==200?f.name+' uploaded':f.name+' failed, try again';done()};
-      x.send(f);
-    });
+function draw(){
+  const q=$('search').value.toLowerCase();$('drop').replaceChildren();
+  for(const f of items.filter(f=>f.name.toLowerCase().includes(q))){
+    const path=join(f.name), box=el('input','');
+    box.type='checkbox';box.checked=sel.has(path);box.setAttribute('aria-label','Select '+f.name);
+    box.onchange=()=>{box.checked?sel.add(path):sel.delete(path);bar()};
+    const d=row($('drop'),f.name+(f.dir?'/':''),f.dir?'Folder':size(f.size));
+    d.prepend(box);
+    d.querySelector('.name').onclick=()=>f.dir?go(path):save('/api/file?path='+enc(path));
   }
-  busy=false;load();
+  if(!$('drop').children.length)row($('drop'),'Nothing here','Upload files or drop them here');
+  bar();
+}
+function bar(){
+  $('sel').hidden=!sel.size;$('count').textContent=sel.size+' selected';
+  $('ren').hidden=sel.size!=1;
+  $('paste').hidden=!clip;if(clip)$('paste').textContent=`Paste ${clip.items.length} here`;
+}
+const take=mode=>{clip={mode,items:[...sel]};sel.clear();draw()};
+$('copy').onclick=()=>take('copy');$('cut').onclick=()=>take('cut');
+$('clear').onclick=()=>{sel.clear();draw()};
+$('all').onclick=()=>{items.forEach(f=>sel.add(join(f.name)));draw()};
+$('paste').onclick=async()=>{
+  $('paste').disabled=true;$('prog').textContent='Pasting, please wait';
+  try{await api('/api/paste','POST',JSON.stringify({...clip,to:cwd}));if(clip.mode=='cut')clip=null}
+  finally{$('paste').disabled=false;$('prog').textContent='';load()}
+};
+$('ren').onclick=async()=>{const p=[...sel][0],old=p.split('/').pop(),n=prompt('New name',old);if(n&&n!=old){await api(`/api/rename?path=${enc(p)}&to=${enc(join(n))}`,'POST');sel.clear();load()}};
+$('del').onclick=async()=>{if(!confirm(`Delete ${sel.size} item(s)? This cannot be undone.`))return;try{for(const p of sel)await api('/api/file?path='+enc(p),'DELETE')}finally{sel.clear();load()}};
+$('dl').onclick=()=>[...sel].filter(p=>items.some(f=>!f.dir&&join(f.name)==p)).forEach((p,i)=>setTimeout(()=>save('/api/file?path='+enc(p)),i*600));
+$('mk').onclick=async()=>{const n=prompt('Folder name');if(n){await api('/api/mkdir?path='+enc(join(n)),'POST');load()}};
+$('search').oninput=draw;
+async function upload(files){
+  if(busy)return;busy=true;const dir=cwd;let bad=0;
+  for(const f of files)await new Promise(done=>{
+    const x=new XMLHttpRequest(),t=Date.now();
+    x.open('PUT','/api/file?path='+enc(dir?dir+'/'+f.name:f.name));
+    x.upload.onprogress=e=>$('prog').textContent=`${f.name}: ${Math.round(e.loaded/e.total*100)}% at ${size(e.loaded/((Date.now()-t)/1000||1))}/s`;
+    x.onloadend=()=>{if(x.status!=200)bad++;done()};x.send(f);
+  });
+  busy=false;$('pick').value='';$('prog').textContent=bad?bad+' upload(s) failed':'Upload complete';load();
+}
+$('upb').onclick=()=>$('pick').click();
+$('pick').onchange=e=>upload([...e.target.files]);
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
+$('drop').ondragleave=()=>$('drop').classList.remove('over');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');upload([...e.dataTransfer.files])};
+async function loadApps(){
+  $('al').textContent='Loading apps';const apps=await api('/api/apps');$('al').replaceChildren();
+  apps.sort((a,b)=>a.label.localeCompare(b.label));
+  for(const a of apps)row($('al'),a.label,`${a.pkg}, ${size(a.files.reduce((s,f)=>s+f.size,0))}`,
+    el('button',a.files.length>1?`Download ${a.files.length} APK files`:'Download APK',
+      ()=>a.files.forEach((f,n)=>setTimeout(()=>save(`/api/apk?pkg=${enc(a.pkg)}&n=${n}`),n*600)),'pri'));
 }
 async function state(){
   if($('app').hidden)return;
-  const s=await api('/api/state');
-  $('devs').replaceChildren();$('logs').replaceChildren();
-  for(const d of s.devices)row($('devs'),el('span',d.online?'Online':'Away'),el('b',d.ip),el('small',d.agent.slice(0,60)));
-  for(const l of s.logs)row($('logs'),el('b',l.action),el('small',l.who+', '+new Date(l.time).toLocaleTimeString()));
+  const s=await api('/api/state');$('devs').replaceChildren();$('logs').replaceChildren();
+  for(const d of s.devices)row($('devs'),d.ip,d.agent,el('span',d.online?'Online':'Away'));
+  for(const l of s.logs)row($('logs'),l.action,l.who+', '+new Date(l.time).toLocaleString());
 }
-function enter(){$('login').hidden=true;$('app').hidden=false;load();state()}
+const tabs=['Files','Apps','Devices','Activity'];
+tabs.forEach(t=>document.querySelector('nav').append(el('button',t,()=>show(t))));
+function show(t){
+  tabs.forEach((n,i)=>{$(n).hidden=n!=t;document.querySelector('nav').children[i].setAttribute('aria-selected',n==t)});
+  if(t=='Apps')loadApps();if(t=='Files')load();else state();
+}
+function enter(){$('login').hidden=true;$('app').hidden=false;show('Files')}
 $('go').onclick=async()=>{await api('/api/login','POST',$('pin').value.trim());enter()};
-$('apps').onclick=async()=>{
-  const apps=await api('/api/apps');$('al').replaceChildren();
-  for(const a of apps)row($('al'),el('b',a.label),el('small',a.pkg),
-    ...a.files.map((f,n)=>el('button',(a.files.length>1?f.name:'Download APK')+' ('+size(f.size)+')',
-      ()=>location.href=`/api/apk?pkg=${enc(a.pkg)}&n=${n}`)));
-};
-$('up').onclick=()=>{cwd=cwd.split('/').slice(0,-1).join('/');load()};
-$('mk').onclick=async()=>{const n=prompt('Folder name');if(n){await api('/api/mkdir?path='+enc(full(n)),'POST');load()}};
-$('pick').onchange=e=>upload([...e.target.files]);
-$('drop').ondragover=e=>e.preventDefault();
-$('drop').ondrop=e=>{e.preventDefault();upload([...e.dataTransfer.files])};
+$('pin').onkeydown=e=>{if(e.key=='Enter')$('go').click()};
+fetch('/api/state').then(r=>{if(r.ok)enter()});
 setInterval(state,5000);
-api('/api/state').then(enter,()=>{$('err').textContent=''});
 </script></body></html>

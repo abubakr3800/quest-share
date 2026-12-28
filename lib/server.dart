@@ -101,6 +101,30 @@ class FileServer extends ChangeNotifier {
   Future<List<Map>> installedApps() async =>
       (await _apps.invokeListMethod<Map>('list')) ?? [];
 
+  /// Never overwrites: adds (1), (2)... to a taken name.
+  String _free(String path) {
+    final ext = p.extension(path), base = p.withoutExtension(path);
+    var out = path;
+    for (var i = 1; FileSystemEntity.typeSync(out) != FileSystemEntityType.notFound; i++) {
+      out = '$base ($i)$ext';
+    }
+    return out;
+  }
+
+  Future<void> _transfer(String from, String to, bool cut) async {
+    final isDir = FileSystemEntity.isDirectorySync(from);
+    if (cut) {
+      await (isDir ? Directory(from) : File(from) as FileSystemEntity).rename(to);
+    } else if (isDir) {
+      await Directory(to).create();
+      await for (final e in Directory(from).list(followLinks: false)) {
+        if (e is! Link) await _transfer(e.path, p.join(to, p.basename(e.path)), false);
+      }
+    } else {
+      await File(from).copy(to);
+    }
+  }
+
   /// Keeps every path inside shared storage.
   String _safe(String? rel) {
     final full = p.normalize(p.join(root, './${rel ?? ''}'));
@@ -194,11 +218,7 @@ class FileServer extends ChangeNotifier {
           } else if (route == 'GET /api/file') {
             await _download(req, File(_safe(q['path'])), ip);
           } else if (route == 'PUT /api/file') {
-            var target = _safe(q['path']);
-            final ext = p.extension(target), base = p.withoutExtension(target);
-            for (var i = 1; File(target).existsSync(); i++) {
-              target = '$base ($i)$ext';
-            }
+            final target = _free(_safe(q['path']));
             final part = File('$target.${_random(6, 'abcdef')}.part');
             try {
               await req.cast<List<int>>().pipe(part.openWrite());
@@ -210,6 +230,20 @@ class FileServer extends ChangeNotifier {
               if (part.existsSync()) part.deleteSync();
             }
             log(ip, 'Uploaded ${p.relative(target, from: root)}');
+            json({});
+          } else if (route == 'POST /api/paste') {
+            final body = jsonDecode(await utf8.decoder.bind(req).join());
+            final cut = body['mode'] == 'cut';
+            final dir = _safe(body['to'] as String);
+            for (final rel in List<String>.from(body['items'])) {
+              final from = _safe(rel);
+              if (from == root || from == dir || p.isWithin(from, dir)) {
+                throw const FileSystemException('Cannot paste a folder into itself');
+              }
+              if (cut && p.dirname(from) == dir) continue;
+              await _transfer(from, _free(p.join(dir, p.basename(from))), cut);
+              log(ip, '${cut ? 'Moved' : 'Copied'} $rel to /${body['to']}');
+            }
             json({});
           } else if (route == 'POST /api/mkdir') {
             await Directory(_safe(q['path'])).create();
