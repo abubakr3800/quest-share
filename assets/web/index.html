@@ -23,7 +23,7 @@ nav button[aria-selected=true]{background:var(--fg);color:var(--bg)}
 #sel{position:fixed;left:0;right:0;bottom:0;margin:0;justify-content:center;background:var(--card);border-top:3px solid var(--red);padding:10px}
 #search{flex:1;min-width:150px}#drop.over{outline:3px dashed var(--red)}
 #err{position:fixed;top:10px;right:10px;background:var(--red);color:#fff;padding:8px 14px;border-radius:8px}#err:empty{display:none}
-@media(max-width:600px){nav button{flex:1;padding:8px 4px}.row{flex-wrap:wrap}}
+@media(max-width:600px){nav button{flex:1;padding:8px 4px;touch-action:manipulation}.row{flex-wrap:wrap}}
 .row:hover{background:var(--bg)}.ico{width:44px;height:44px;flex:none;border-radius:10px;background:var(--bg);display:grid;place-items:center;font-size:11px;font-weight:500;text-transform:uppercase}
 .ico.dir{background:var(--red);color:#fff}.dots{border:0;font-size:20px;width:42px;padding:0}
 @media(max-width:600px){.row{flex-wrap:nowrap}#al .row{flex-wrap:wrap}}
@@ -184,7 +184,11 @@ async function state(){
   for(const l of s.logs)row($('logs'),l.action,l.who+', '+new Date(l.time).toLocaleString());
 }
 const tabs=['Files','Apps','Devices','Activity'];
-tabs.forEach(t=>document.querySelector('nav').append(el('button',t,()=>show(t))));
+let taps=0,last=0;
+tabs.forEach(t=>{const b=el('button',t,()=>{
+  taps=t=='Devices'&&Date.now()-last<700?taps+1:1;last=Date.now();
+  show(t=='Devices'&&taps>=3?'Activity':t);
+});b.hidden=t=='Activity';document.querySelector('nav').append(b)});
 function show(t){
   tabs.forEach((n,i)=>{$(n).hidden=n!=t;document.querySelector('nav').children[i].setAttribute('aria-selected',n==t)});
   if(t=='Apps')loadApps();if(t=='Files')load();else state();

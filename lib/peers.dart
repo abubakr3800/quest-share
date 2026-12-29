@@ -7,12 +7,51 @@ import 'package:permission_handler/permission_handler.dart';
 import 'server.dart';
 
 class PeersPage extends StatefulWidget {
-  const PeersPage({super.key});
+  const PeersPage({super.key, required this.server, this.host, this.token});
+  final FileServer server;
+  final String? host, token; // set when browsing a device that connected to us
   @override
   State<PeersPage> createState() => _PeersState();
 }
 
 class _PeersState extends State<PeersPage> {
+  // The outgoing connection survives switching tabs.
+  static String? lastIp, grant;
+  static Cookie? lastCookie;
+  static Timer? watch;
+
+  void endShare() {
+    watch?.cancel();
+    widget.server.drop(grant);
+    lastCookie = null;
+    grant = null;
+  }
+
+  /// Takes our share back once the other side removes us or goes away.
+  void keepAlive() {
+    final host = lastIp!, auth = lastCookie!, server = widget.server, mine = grant;
+    final http = HttpClient()..badCertificateCallback = (_, __, ___) => true;
+    var misses = 0;
+    watch?.cancel();
+    watch = Timer.periodic(const Duration(seconds: 5), (timer) async {
+      try {
+        final r = await (await http.openUrl(
+                'GET', Uri.parse('https://$host:$port/api/state'))
+              ..cookies.add(auth))
+            .close();
+        await r.drain();
+        misses = r.statusCode == 401 ? 3 : 0;
+      } catch (_) {
+        misses++;
+      }
+      if (misses >= 3) {
+        timer.cancel();
+        server.drop(mine);
+        if (lastCookie == auth) lastCookie = null;
+      }
+    });
+  }
+
   final client = HttpClient()..badCertificateCallback = (_, __, ___) => true;
   final found = <String>{};
   String? ip;
@@ -24,7 +63,17 @@ class _PeersState extends State<PeersPage> {
   @override
   void initState() {
     super.initState();
-    run(scan);
+    if (widget.host != null) {
+      ip = widget.host;
+      cookie = Cookie('ts', widget.token!);
+      run(() => open(''));
+    } else if (lastCookie != null) {
+      ip = lastIp;
+      cookie = lastCookie;
+      run(() => open(''));
+    } else {
+      run(scan);
+    }
   }
 
   @override
@@ -71,10 +120,11 @@ class _PeersState extends State<PeersPage> {
   }
 
   Future<HttpClientResponse> send(String method, String route,
-      [Map<String, String>? query, String? body]) async {
+      [Map<String, String>? query, String? body, String? back]) async {
     final r = await client.openUrl(method,
         Uri(scheme: 'https', host: ip, port: port, path: route, queryParameters: query));
     if (cookie != null) r.cookies.add(cookie!);
+    if (back != null) r.headers.set('x-back', back);
     if (body != null) r.write(body);
     return r.close();
   }
@@ -105,11 +155,22 @@ class _PeersState extends State<PeersPage> {
   Future<void> connect(String host) async {
     final pin = await prompt('PIN of $host');
     if (pin == null) return;
+    if (!widget.server.running) {
+      if (!await Permission.manageExternalStorage.request().isGranted) {
+        throw 'Allow "All files access" first';
+      }
+      await widget.server.start();
+    }
+    endShare();
     ip = host;
     cookie = null;
-    final r = await send('POST', '/api/login', null, pin);
+    grant = widget.server.grant(host);
+    final r = await send('POST', '/api/login', null, pin, grant);
     await r.drain();
-    if (r.statusCode != 200) throw 'Wrong PIN or too many attempts';
+    if (r.statusCode != 200) {
+      endShare();
+      throw 'Wrong PIN or too many attempts';
+    }
     cookie = r.cookies.firstWhere((c) => c.name == 'ts');
     update(() => status = 'Waiting for the other device to accept');
     while (mounted) {
@@ -118,10 +179,14 @@ class _PeersState extends State<PeersPage> {
       if (s.statusCode == 200) break;
       if (s.statusCode != 403) {
         cookie = null;
+        endShare();
         throw 'Request rejected';
       }
       await Future.delayed(const Duration(seconds: 2));
     }
+    lastIp = host;
+    lastCookie = cookie;
+    keepAlive();
     await open('');
   }
 
@@ -198,8 +263,9 @@ class _PeersState extends State<PeersPage> {
                       });
                     }),
                 child: const Text('Apps')),
-            TextButton(
+            if (widget.host == null) TextButton(
                 onPressed: () => update(() {
+                      endShare();
                       cookie = null;
                       status = '';
                     }),

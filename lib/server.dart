@@ -34,6 +34,7 @@ class Device {
   Device(this.ip, this.agent);
   final String ip, agent;
   bool approved = false;
+  String? back; // lets this device browse the one that connected to it
   DateTime seen = DateTime.now();
   bool get online => DateTime.now().difference(seen).inSeconds < 15;
 }
@@ -73,6 +74,18 @@ class FileServer extends ChangeNotifier {
   }
 
   RawDatagramSocket? _finder;
+
+  /// Access for a device we are connecting to, so sharing works both ways.
+  String grant(String ip) {
+    final token = _random(32, 'abcdefghijklmnopqrstuvwxyz0123456789');
+    devices[token] = Device(ip, 'Quest Share app')..approved = true;
+    log('Headset', 'Shared this device with $ip');
+    return token;
+  }
+
+  void drop(String? token) {
+    if (devices.remove(token) != null) notifyListeners();
+  }
 
   void approve(String token) {
     devices[token]?.approved = true;
@@ -202,7 +215,8 @@ class FileServer extends ChangeNotifier {
           json({'error': 'Wrong PIN'}, 401);
         } else {
           final token = _random(32, 'abcdefghijklmnopqrstuvwxyz0123456789');
-          devices[token] = Device(ip, req.headers.value('user-agent') ?? '');
+          devices[token] = Device(ip, req.headers.value('user-agent') ?? '')
+            ..back = req.headers.value('x-back');
           res.cookies.add(Cookie(secure ? 'ts' : 't', token)
             ..path = '/'
             ..httpOnly = true

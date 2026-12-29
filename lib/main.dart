@@ -63,7 +63,25 @@ class _HomeState extends State<Home> {
   void show(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  int tab = 0;
+  int tab = 0, taps = 0;
+  bool showLog = false;
+  DateTime lastTap = DateTime(0);
+
+  /// Three quick taps on Devices open the activity log.
+  void select(int i) => setState(() {
+        final now = DateTime.now();
+        taps = i == 1 && now.difference(lastTap).inMilliseconds < 700 ? taps + 1 : 1;
+        lastTap = now;
+        tab = i;
+        showLog = i == 1 && taps >= 3;
+      });
+
+  void browse(Device d) => Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => Scaffold(
+              appBar: AppBar(title: Text(d.ip)),
+              body: PeersPage(server: server, host: d.ip, token: d.back))));
 
   Widget address(String title, String url) => Card(
         child: ListTile(
@@ -152,10 +170,14 @@ class _HomeState extends State<Home> {
               leading: Icon(Icons.devices, color: e.value.online ? red : Colors.grey),
               title: Text(e.value.ip),
               subtitle: Text(e.value.agent, maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: IconButton(
-                  tooltip: 'Remove and change PIN',
-                  icon: const Icon(Icons.link_off),
-                  onPressed: () => server.kick(e.key)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (e.value.back != null)
+                  TextButton(onPressed: () => browse(e.value), child: const Text('Browse')),
+                IconButton(
+                    tooltip: 'Remove and change PIN',
+                    icon: const Icon(Icons.link_off),
+                    onPressed: () => server.kick(e.key)),
+              ]),
             ),
           ),
       ]);
@@ -176,9 +198,11 @@ class _HomeState extends State<Home> {
         listenable: server,
         builder: (context, _) => LayoutBuilder(builder: (context, box) {
           final wide = box.maxWidth >= 700;
-          const labels = ['Server', 'Devices', 'Activity', 'Nearby'];
-          const icons = [Icons.wifi_tethering, Icons.devices, Icons.history, Icons.radar];
-          final body = [connect, devices, activity, () => const PeersPage()][tab]();
+          const labels = ['Server', 'Devices', 'Nearby'];
+          const icons = [Icons.wifi_tethering, Icons.devices, Icons.radar];
+          final body = showLog
+              ? activity()
+              : [connect, devices, () => PeersPage(server: server)][tab]();
           return Scaffold(
             appBar: AppBar(
               backgroundColor: Colors.black,
@@ -194,9 +218,9 @@ class _HomeState extends State<Home> {
                       NavigationRail(
                         selectedIndex: tab,
                         labelType: NavigationRailLabelType.all,
-                        onDestinationSelected: (i) => setState(() => tab = i),
+                        onDestinationSelected: select,
                         destinations: [
-                          for (var i = 0; i < 4; i++)
+                          for (var i = 0; i < 3; i++)
                             NavigationRailDestination(icon: Icon(icons[i]), label: Text(labels[i])),
                         ],
                       ),
@@ -208,9 +232,9 @@ class _HomeState extends State<Home> {
                 ? null
                 : NavigationBar(
                     selectedIndex: tab,
-                    onDestinationSelected: (i) => setState(() => tab = i),
+                    onDestinationSelected: select,
                     destinations: [
-                      for (var i = 0; i < 4; i++)
+                      for (var i = 0; i < 3; i++)
                         NavigationDestination(icon: Icon(icons[i]), label: labels[i]),
                     ],
                   ),
