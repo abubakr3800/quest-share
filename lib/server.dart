@@ -7,12 +7,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle, MethodChannel;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 var root = '/storage/emulated/0';
 const discoveryPort = 8444;
 
+Future<bool> storageAllowed() async =>
+    !Platform.isAndroid || await Permission.manageExternalStorage.request().isGranted;
+
+/// Desktop: keep app data, keys and hidden folders private.
+bool _private(String full) =>
+    !Platform.isAndroid &&
+    p.isWithin(root, full) &&
+    p.split(p.relative(full, from: root)).any(
+        (s) => s.startsWith('.') || const ['appdata', 'library'].contains(s.toLowerCase()));
+
 /// Storage differs per headset account (/storage/emulated/0, /10, ...).
 Future<void> initRoot() async {
+  if (!Platform.isAndroid) {
+    root = Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME']!;
+    return;
+  }
   final dir = await getExternalStorageDirectory();
   if (dir != null) root = dir.path.split('/Android/').first;
 }
@@ -148,8 +163,9 @@ class FileServer extends ChangeNotifier {
   }
 
   /// Sideloaded apps only (Meta Store apps are excluded on the native side).
-  Future<List<Map>> installedApps() async =>
-      (await _apps.invokeListMethod<Map>('list')) ?? [];
+  Future<List<Map>> installedApps() async => !Platform.isAndroid
+      ? []
+      : (await _apps.invokeListMethod<Map>('list')) ?? [];
 
   /// Never overwrites: adds (1), (2)... to a taken name.
   String _free(String path) {
@@ -179,6 +195,15 @@ class FileServer extends ChangeNotifier {
   String _safe(String? rel) {
     final full = p.normalize(p.join(root, './${rel ?? ''}'));
     if (full != root && !p.isWithin(root, full)) {
+      throw const FileSystemException('Path not allowed');
+    }
+    var real = full;
+    try {
+      real = File(full).resolveSymbolicLinksSync(); // follows shortcuts into AppData
+    } on FileSystemException {
+      // does not exist yet
+    }
+    if (_private(full) || _private(real)) {
       throw const FileSystemException('Path not allowed');
     }
     return full;
@@ -243,6 +268,7 @@ class FileServer extends ChangeNotifier {
           } else if (route == 'GET /api/list') {
             final items = <Map<String, Object>>[];
             await for (final e in Directory(_safe(q['path'])).list(followLinks: false)) {
+              if (_private(e.path)) continue;
               try {
                 final s = await e.stat();
                 items.add({'name': p.basename(e.path), 'dir': e is Directory, 'size': s.size});

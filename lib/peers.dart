@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'server.dart';
 
 class PeersPage extends StatefulWidget {
@@ -156,7 +155,7 @@ class _PeersState extends State<PeersPage> {
     final pin = await prompt('PIN of $host');
     if (pin == null) return;
     if (!widget.server.running) {
-      if (!await Permission.manageExternalStorage.request().isGranted) {
+      if (!await storageAllowed()) {
         throw 'Allow "All files access" first';
       }
       await widget.server.start();
@@ -204,20 +203,22 @@ class _PeersState extends State<PeersPage> {
   }
 
   Future<String> fetch(String route, Map<String, String> query, String name) async {
-    if (!await Permission.manageExternalStorage.request().isGranted) {
+    if (!await storageAllowed()) {
       throw 'Allow "All files access" first';
     }
     await initRoot();
-    final dir = await Directory('$root/Download/QuestShare').create(recursive: true);
+    final dir = await Directory('$root/${Platform.isAndroid ? 'Download' : 'Downloads'}/QuestShare').create(recursive: true);
     final r = await send('GET', route, query);
     if (r.statusCode != 200) {
       await r.drain();
       throw 'Download failed';
     }
     update(() => status = 'Downloading $name');
+    // A name from another device must not leave the folder or break Windows.
+    name = name.replaceAll(RegExp(r'[<>:"/\\|?*]'), '_');
     final file = File('${dir.path}/$name');
     await r.cast<List<int>>().pipe(file.openWrite());
-    update(() => status = 'Saved to Download/QuestShare/$name');
+    update(() => status = 'Saved to ${file.path}');
     return file.path;
   }
 
@@ -227,6 +228,7 @@ class _PeersState extends State<PeersPage> {
       files.add(await fetch(
           '/api/apk', {'pkg': app['pkg'], 'n': '$n'}, '${app['pkg']}-$n.apk'));
     }
+    if (!Platform.isAndroid) return; // a computer only keeps the APK files
     await const MethodChannel('apps').invokeMethod('install', files);
   }
 
@@ -277,7 +279,7 @@ class _PeersState extends State<PeersPage> {
                 title: Text(a['label']),
                 subtitle: Text(a['pkg']),
                 trailing:
-                    TextButton(onPressed: () => run(() => install(a)), child: const Text('Install')),
+                    TextButton(onPressed: () => run(() => install(a)), child: Text(Platform.isAndroid ? 'Install' : 'Download')),
               )
           else ...[
             if (path.isNotEmpty)

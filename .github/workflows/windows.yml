@@ -1,0 +1,21 @@
+name: Windows build
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter create --org com.quest --project-name quest_files --platforms windows .
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath quest-share-windows.zip
+      - run: gh release upload ${{ github.ref_name }} quest-share-windows.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'peers.dart';
 import 'server.dart';
@@ -48,7 +47,7 @@ class _HomeState extends State<Home> {
       if (server.running) {
         await server.stop();
         await WakelockPlus.disable();
-      } else if (await Permission.manageExternalStorage.request().isGranted) {
+      } else if (await storageAllowed()) {
         await server.start();
         await WakelockPlus.enable();
       } else {
